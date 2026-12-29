@@ -133,3 +133,40 @@ export interface ParsedReceiptResult {
   notes: string;
   items: { name: string; quantity: number; price: number }[];
 }
+
+export type AppLogLevel = 'error' | 'warning' | 'info';
+export type AppLogSource = 'server' | 'client';
+
+export interface AppLogEntry {
+  id: string;
+  level: AppLogLevel;
+  source: AppLogSource;
+  action: string;
+  errorCode: string;
+  message: string;
+  userUid: string;
+  userName: string;
+  familyId: string;
+  metadata: string;
+  createdAt: Timestamp | null;
+}
+
+export interface FamilyActivityEntry {
+  id: string;
+  action: string;
+  summary: string;
+  actorUid: string;
+  actorName: string;
+  ticketId: string;
+  createdAt: Timestamp | null;
+}
+
+export const GLOBAL_ADMIN_EMAIL = 'sansoc.sabrina@gmail.com';
+export const LOG_LIMITS = {
+  ACTION_MAX: 100,
+  ERROR_CODE_MAX: 64,
+  MESSAGE_MAX: 1000,
+  METADATA_MAX: 2000,
+  ACTIVITY_ACTION_MAX: 64,
+  ACTIVITY_SUMMARY_MAX: 300,
+} as const;

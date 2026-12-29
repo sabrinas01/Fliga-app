@@ -370,6 +370,110 @@
         "claimedItemCount",
         "updatedAt"
       ]
+    },
+    "AppLog": {
+      "title": "AppLog",
+      "description": "Immutable global technical log entry readable only by the global admin.",
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": ["error", "warning", "info"]
+        },
+        "source": {
+          "type": "string",
+          "enum": ["server", "client"]
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "errorCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "userUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "familyId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "metadata": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "level",
+        "source",
+        "action",
+        "errorCode",
+        "message",
+        "userUid",
+        "userName",
+        "familyId",
+        "metadata",
+        "createdAt"
+      ]
+    },
+    "FamilyActivity": {
+      "title": "FamilyActivity",
+      "description": "Immutable per-family activity history entry readable by family members.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ticketId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["action", "summary", "actorUid", "actorName", "ticketId", "createdAt"]
     }
   },
   "firestore": {
@@ -408,6 +512,14 @@
     "/families/{familyId}/tickets/{ticketId}/debts/{memberUid}": {
       "schema": { "$ref": "#/entities/TicketDebt" },
       "description": "Real-time per-member debt calculation for a ticket (RN-001, RN-007)."
+    },
+    "/families/{familyId}/activity/{activityId}": {
+      "schema": { "$ref": "#/entities/FamilyActivity" },
+      "description": "Immutable per-family activity history readable by family members."
+    },
+    "/appLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AppLog" },
+      "description": "Immutable global technical logs readable only by the global admin."
     }
   }
 }

@@ -13,10 +13,11 @@ import {
   orderBy,
   query,
 } from 'firebase/firestore';
-import { Loader2, LogOut, Plus, Receipt, Users } from 'lucide-react';
+import { FileText, Loader2, LogOut, Plus, Receipt, Users } from 'lucide-react';
 import { AuthScreen } from './components/AuthScreen';
 import { FamilyOnboarding } from './components/FamilyOnboarding';
 import { FamilyPanel } from './components/FamilyPanel';
+import { LogsPanel } from './components/LogsPanel';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PrivacyPolicy } from './components/PrivacyPolicy';
 import { TicketsList } from './components/TicketsList';
@@ -33,6 +34,7 @@ import {
   ensureUserProfile,
   normalizeInviteCode,
 } from './lib/fligaService';
+import { isGlobalAdminUser, logClientEvent } from './lib/logger';
 import {
   BLUEPRINT_LIMITS,
   type Family,
@@ -43,7 +45,7 @@ import {
   type TicketItem,
 } from './types/fliga';
 
-type AppTab = 'tickets' | 'upload' | 'family';
+type AppTab = 'tickets' | 'upload' | 'family' | 'logs';
 
 const ACTIVE_FAMILY_STORAGE_KEY = 'fliga_active_family_id';
 const PENDING_INVITE_STORAGE_KEY = 'fliga_pending_invite_code';
@@ -215,6 +217,44 @@ export default function App() {
     });
     return unsub;
   }, []);
+
+  // 1b. Capture unexpected runtime errors for global diagnostics (best-effort)
+  useEffect(() => {
+    if (!user) return;
+    const onError = (event: ErrorEvent) => {
+      void logClientEvent({
+        user,
+        level: 'error',
+        action: 'window_error',
+        errorCode: 'UNCAUGHT_ERROR',
+        message: event.message || 'Error inesperado en el navegador.',
+        familyId: activeFamilyId,
+        metadata: {
+          filename: event.filename || '',
+          lineno: event.lineno || 0,
+        },
+      });
+    };
+    const onRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+      const msg =
+        reason instanceof Error ? reason.message : String(reason ?? 'Promise rejection');
+      void logClientEvent({
+        user,
+        level: 'error',
+        action: 'unhandled_rejection',
+        errorCode: 'UNHANDLED_REJECTION',
+        message: msg,
+        familyId: activeFamilyId,
+      });
+    };
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onRejection);
+    return () => {
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onRejection);
+    };
+  }, [user, activeFamilyId]);
 
   // 2. Subscribe to user's private family memberships index
   const uid = user?.uid ?? null;
@@ -491,6 +531,7 @@ export default function App() {
   const mustOnboard =
     membershipsLoaded && (memberships.length === 0 || Boolean(pendingInviteCode));
   const showOnboardingScreen = mustOnboard || showAddFamily;
+  const isAdmin = isGlobalAdminUser(user);
 
   return (
     <div className="min-h-screen bg-[#F5F7FA] flex flex-col">
@@ -541,6 +582,22 @@ export default function App() {
               >
                 Familia
               </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedTicketId(null);
+                    setTab('logs');
+                  }}
+                  className={`py-1 transition-colors whitespace-nowrap shrink-0 ${
+                    tab === 'logs'
+                      ? 'text-blue-700 font-semibold'
+                      : 'hover:text-slate-900'
+                  }`}
+                >
+                  Logs
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleSignOut}
@@ -566,6 +623,23 @@ export default function App() {
                   <Plus className="w-4 h-4" />
                   Cargar ticket
                 </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTicketId(null);
+                      setTab('logs');
+                    }}
+                    className={`md:hidden min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center transition-colors ${
+                      tab === 'logs'
+                        ? 'text-blue-700 bg-blue-50'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    aria-label="Logs"
+                  >
+                    <FileText className="w-5 h-5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleSignOut}
@@ -627,6 +701,12 @@ export default function App() {
               setTab('tickets');
               showToast('Ticket guardado. Ya pueden tildar sus productos.');
             }}
+          />
+        ) : tab === 'logs' ? (
+          <LogsPanel
+            user={user}
+            onBack={() => setTab('tickets')}
+            onNotify={showToast}
           />
         ) : tab === 'family' ? (
           <FamilyPanel

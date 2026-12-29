@@ -21,6 +21,7 @@ import {
   validateReceiptFile,
 } from '../lib/fileUtils';
 import { saveTicketWithItems } from '../lib/fligaService';
+import { logClientEvent, logFamilyActivity } from '../lib/logger';
 import {
   BLUEPRINT_LIMITS,
   type AllowedMimeType,
@@ -146,14 +147,32 @@ export function UploadTicketFlow({
           data: ocrPayload.dataUrl,
           mimeType: ocrPayload.mimeType,
           fileName: selectedFile.name,
+          familyId,
         }),
       });
 
       const payload = (await response.json()) as Partial<ParsedReceiptResult> & {
         error?: string;
+        code?: string;
       };
 
       if (!response.ok) {
+        void logClientEvent({
+          user,
+          level: 'error',
+          action: 'ocr_parse_receipt',
+          errorCode: payload.code || `HTTP_${response.status}`,
+          message:
+            payload.error ||
+            'No pudimos leer el ticket automáticamente.',
+          familyId,
+          metadata: {
+            status: response.status,
+            mimeType: ocrPayload.mimeType,
+            fileSize: selectedFile.size,
+            fileName: selectedFile.name,
+          },
+        });
         throw new Error(
           payload.error ||
             'No pudimos leer el ticket automáticamente. Podés cargar los ítems a mano.'
@@ -197,6 +216,24 @@ export function UploadTicketFlow({
       setStep('review');
     } catch (err) {
       // H5: Never block the user if OCR fails; offer immediate manual entry
+      if (!(err instanceof Error && err.message.includes('Código:'))) {
+        void logClientEvent({
+          user,
+          level: 'error',
+          action: 'ocr_parse_receipt_client',
+          errorCode: 'CLIENT_FETCH_ERROR',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Falló la lectura automática del ticket.',
+          familyId,
+          metadata: {
+            mimeType: fileMimeType,
+            fileSize: selectedFile?.size ?? 0,
+            fileName: selectedFile?.name ?? '',
+          },
+        });
+      }
       setError(
         err instanceof Error
           ? err.message
@@ -292,8 +329,27 @@ export function UploadTicketFlow({
         attachment: savedAttachment,
       });
 
+      void logFamilyActivity({
+        user,
+        familyId,
+        action: 'ticket_uploaded',
+        summary: `Cargó el ticket "${storeName.trim() || 'Compra compartida'}" por ${formatARS(declaredTotal)} (${validItems.length} ítems).`,
+        ticketId,
+      });
+
       onSaved(ticketId);
     } catch (err) {
+      void logClientEvent({
+        user,
+        level: 'error',
+        action: 'save_ticket',
+        errorCode: 'SAVE_TICKET_ERROR',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'No se pudo guardar el ticket.',
+        familyId,
+      });
       setError(
         err instanceof Error
           ? err.message

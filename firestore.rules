@@ -20,6 +20,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isGlobalAdmin() {
+      return isVerified() && request.auth.token.email == 'sansoc.sabrina@gmail.com';
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -208,9 +212,55 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidAppLog(data) {
+      return data.keys().hasAll([
+          'level', 'source', 'action', 'errorCode', 'message',
+          'userUid', 'userName', 'familyId', 'metadata', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'level', 'source', 'action', 'errorCode', 'message',
+          'userUid', 'userName', 'familyId', 'metadata', 'createdAt'
+        ]) &&
+        data.level is string && data.level in ['error', 'warning', 'info'] &&
+        data.source is string && data.source in ['server', 'client'] &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 100 &&
+        data.errorCode is string && data.errorCode.size() <= 64 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+        data.userUid is string && (data.userUid.size() == 0 || isValidId(data.userUid)) &&
+        data.userName is string && data.userName.size() <= 80 &&
+        data.familyId is string && (data.familyId.size() == 0 || isValidId(data.familyId)) &&
+        data.metadata is string && data.metadata.size() <= 2000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFamilyActivity(data) {
+      return data.keys().hasAll(['action', 'summary', 'actorUid', 'actorName', 'ticketId', 'createdAt']) &&
+        data.keys().hasOnly(['action', 'summary', 'actorUid', 'actorName', 'ticketId', 'createdAt']) &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 64 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300 &&
+        isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+        data.ticketId is string && (data.ticketId.size() == 0 || isValidId(data.ticketId)) &&
+        data.createdAt is timestamp;
+    }
+
     // =========================================================================
     // Collection Rules
     // =========================================================================
+
+    // Global technical logs (immutable, admin read-only)
+    match /appLogs/{logId} {
+      allow get, list: if isGlobalAdmin();
+
+      allow create: if isVerified() &&
+        isValidId(logId) &&
+        isValidAppLog(incoming()) &&
+        incoming().source == 'client' &&
+        incoming().userUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
 
     // Private per-user profile document
     match /users/{userId} {
@@ -325,6 +375,21 @@ service cloud.firestore {
         );
 
       allow delete: if false;
+
+      // Per-family activity history (immutable, family members read-only)
+      match /activity/{activityId} {
+        allow get, list: if isVerified() && isValidId(familyId) && isFamilyMember(familyId);
+
+        allow create: if isVerified() &&
+          isValidId(familyId) &&
+          isValidId(activityId) &&
+          isFamilyMember(familyId) &&
+          isValidFamilyActivity(incoming()) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+
+        allow update, delete: if false;
+      }
 
       // Family Members (HU-005, H3 invite-only, RN-006 doc ID = UID)
       match /members/{memberUid} {

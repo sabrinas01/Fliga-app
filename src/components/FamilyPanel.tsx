@@ -1,9 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  collection,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+} from 'firebase/firestore';
+import {
   Check,
+  Clock,
   Copy,
   Link2,
+  Loader2,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -11,9 +20,12 @@ import {
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { PWAInstallButton } from './PWAInstallButton';
+import { db } from '../lib/firebase';
 import { rotateFamilyInviteCode } from '../lib/fligaService';
+import { formatArgDate } from '../lib/logger';
 import type {
   Family,
+  FamilyActivityEntry,
   FamilyMember,
   FamilyMembership,
 } from '../types/fliga';
@@ -43,9 +55,42 @@ export function FamilyPanel({
     null
   );
   const [rotating, setRotating] = useState(false);
+  const [activity, setActivity] = useState<FamilyActivityEntry[]>([]);
+  const [activityLoading, setActivityLoading] = useState(false);
 
   const isCreator = activeFamily.createdBy === user.uid;
   const inviteUrl = `${window.location.origin}/?invite=${activeFamily.inviteCode}`;
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadActivity() {
+      setActivityLoading(true);
+      try {
+        const q = query(
+          collection(db, 'families', activeFamily.id, 'activity'),
+          orderBy('createdAt', 'desc'),
+          limit(30)
+        );
+        const snap = await getDocs(q);
+        if (!cancelled) {
+          setActivity(
+            snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<FamilyActivityEntry, 'id'>),
+            }))
+          );
+        }
+      } catch {
+        if (!cancelled) setActivity([]);
+      } finally {
+        if (!cancelled) setActivityLoading(false);
+      }
+    }
+    void loadActivity();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFamily.id]);
 
   async function copyText(text: string, target: 'link' | 'code') {
     try {
@@ -277,6 +322,51 @@ export function FamilyPanel({
           </div>
         </section>
       )}
+
+      {/* Family Activity History (read-only) */}
+      <section className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 text-slate-500" />
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              Historial de actividad
+            </h2>
+          </div>
+          <span className="text-xs text-slate-500 tabular-nums">
+            Últimas {activity.length}
+          </span>
+        </div>
+
+        {activityLoading ? (
+          <div className="py-6 flex items-center justify-center gap-2 text-xs text-slate-500">
+            <Loader2 className="w-4 h-4 animate-spin text-blue-700" />
+            Cargando historial…
+          </div>
+        ) : activity.length === 0 ? (
+          <p className="text-sm text-slate-500">
+            Todavía no hay actividad registrada en esta familia.
+          </p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {activity.map((item) => (
+              <li
+                key={item.id}
+                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm text-slate-900 break-words">
+                    <span className="font-semibold">{item.actorName}</span>{' '}
+                    {item.summary}
+                  </p>
+                </div>
+                <span className="font-mono text-[11px] text-slate-500 whitespace-nowrap shrink-0">
+                  {formatArgDate(item.createdAt?.toDate())}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {/* Install App Prompt (auto-hides when already installed / TWA) */}
       <PWAInstallButton
