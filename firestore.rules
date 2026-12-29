@@ -1,0 +1,517 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Primitive Helpers
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 12 && code.matches('^[A-Z0-9]{6,12}$');
+    }
+
+    function isFamilyMember(familyId) {
+      return exists(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid));
+    }
+
+    function isFamilyCreator(familyId) {
+      return get(/databases/$(database)/documents/families/$(familyId)).data.createdBy == request.auth.uid;
+    }
+
+    function canDeleteTicket(familyId, ticketId) {
+      return get(/databases/$(database)/documents/families/$(familyId)/tickets/$(ticketId)).data.uploadedByUid == request.auth.uid ||
+        isFamilyCreator(familyId);
+    }
+
+    function isAllowedMimeType(mime) {
+      return mime is string && (
+        mime == 'image/jpeg' ||
+        mime == 'image/png' ||
+        mime == 'image/webp' ||
+        mime == 'application/pdf'
+      );
+    }
+
+    function isValidOwnClaimToggle(beforeList, afterList) {
+      let beforeSet = beforeList.toSet();
+      let afterSet = afterList.toSet();
+      let added = afterSet.difference(beforeSet);
+      let removed = beforeSet.difference(afterSet);
+      return afterList.size() == afterSet.size() &&
+        added.hasOnly([request.auth.uid]) &&
+        removed.hasOnly([request.auth.uid]);
+    }
+
+    // =========================================================================
+    // Validation Blueprints (synched with firebase-blueprint.json)
+    // =========================================================================
+
+    function isValidMembership(data, familyId) {
+      return data.keys().hasAll(['familyId', 'familyName', 'role', 'joinedAt']) &&
+        data.keys().hasOnly(['familyId', 'familyName', 'role', 'joinedAt']) &&
+        isValidId(data.familyId) &&
+        data.familyId == familyId &&
+        data.familyName is string && data.familyName.size() >= 1 && data.familyName.size() <= 80 &&
+        data.role is string && (data.role == 'creator' || data.role == 'member') &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidFamilyInvite(data, inviteCode) {
+      return data.keys().hasAll(['code', 'familyId', 'familyName', 'createdBy', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'familyId', 'familyName', 'createdBy', 'active', 'createdAt']) &&
+        isValidInviteCode(data.code) &&
+        data.code == inviteCode &&
+        isValidId(data.familyId) &&
+        data.familyName is string && data.familyName.size() >= 1 && data.familyName.size() <= 80 &&
+        isValidId(data.createdBy) &&
+        data.active is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFamily(data) {
+      return data.keys().hasAll(['name', 'createdBy', 'inviteCode', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'createdBy', 'inviteCode', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        isValidId(data.createdBy) &&
+        isValidInviteCode(data.inviteCode) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, memberUid) {
+      return data.keys().hasAll(['uid', 'displayName', 'photoURL', 'role', 'inviteCodeUsed', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'role', 'inviteCodeUsed', 'joinedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == memberUid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.photoURL is string && data.photoURL.size() <= 500 &&
+        data.role is string && (data.role == 'creator' || data.role == 'member') &&
+        isValidInviteCode(data.inviteCodeUsed) &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidTicket(data) {
+      return data.keys().hasAll([
+          'storeName', 'purchaseDate', 'payerUid', 'payerName', 'declaredTotal',
+          'uploadedByUid', 'uploadedByName', 'fileName', 'fileMimeType',
+          'hasAttachment', 'itemCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'storeName', 'purchaseDate', 'payerUid', 'payerName', 'declaredTotal',
+          'uploadedByUid', 'uploadedByName', 'fileName', 'fileMimeType',
+          'hasAttachment', 'itemCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 100 &&
+        data.purchaseDate is string && data.purchaseDate.size() >= 1 && data.purchaseDate.size() <= 32 &&
+        isValidId(data.payerUid) &&
+        data.payerName is string && data.payerName.size() >= 1 && data.payerName.size() <= 80 &&
+        (data.declaredTotal is int || data.declaredTotal is float) &&
+        data.declaredTotal >= 0 && data.declaredTotal <= 100000000 &&
+        isValidId(data.uploadedByUid) &&
+        data.uploadedByName is string && data.uploadedByName.size() >= 1 && data.uploadedByName.size() <= 80 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160 &&
+        isAllowedMimeType(data.fileMimeType) &&
+        data.hasAttachment is bool &&
+        data.itemCount is int && data.itemCount >= 0 && data.itemCount <= 300 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClaimedBy(listVal) {
+      return listVal is list &&
+        listVal.size() <= 20 &&
+        (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 128));
+    }
+
+    function isValidTicketItem(data) {
+      return data.keys().hasAll(['name', 'quantity', 'price', 'claimedBy', 'orderIndex', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'quantity', 'price', 'claimedBy', 'orderIndex', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 140 &&
+        (data.quantity is int || data.quantity is float) && data.quantity > 0 && data.quantity <= 1000 &&
+        (data.price is int || data.price is float) && data.price >= 0 && data.price <= 50000000 &&
+        isValidClaimedBy(data.claimedBy) &&
+        data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttachment(data) {
+      return data.keys().hasAll(['mimeType', 'dataUrl', 'fileName', 'uploadedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['mimeType', 'dataUrl', 'fileName', 'uploadedByUid', 'createdAt']) &&
+        isAllowedMimeType(data.mimeType) &&
+        data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 750000 &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160 &&
+        isValidId(data.uploadedByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.photoURL is string && data.photoURL.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTicketDebt(data, ticketId, memberUid) {
+      return data.keys().hasAll([
+          'ticketId', 'debtorUid', 'debtorName', 'payerUid', 'payerName',
+          'amountOwed', 'ownConsumption', 'claimedItemCount', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ticketId', 'debtorUid', 'debtorName', 'payerUid', 'payerName',
+          'amountOwed', 'ownConsumption', 'claimedItemCount', 'updatedAt'
+        ]) &&
+        isValidId(data.ticketId) &&
+        data.ticketId == ticketId &&
+        isValidId(data.debtorUid) &&
+        data.debtorUid == memberUid &&
+        data.debtorName is string && data.debtorName.size() >= 1 && data.debtorName.size() <= 80 &&
+        isValidId(data.payerUid) &&
+        data.payerName is string && data.payerName.size() >= 1 && data.payerName.size() <= 80 &&
+        (data.amountOwed is int || data.amountOwed is float) &&
+        data.amountOwed >= 0 && data.amountOwed <= 100000000 &&
+        (data.ownConsumption is int || data.ownConsumption is float) &&
+        data.ownConsumption >= 0 && data.ownConsumption <= 100000000 &&
+        data.claimedItemCount is int && data.claimedItemCount >= 0 && data.claimedItemCount <= 300 &&
+        // RN-007: What the payer checks off never creates debt
+        (data.debtorUid != data.payerUid || data.amountOwed == 0) &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    // Private per-user profile document
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // Private per-user family membership index
+    match /users/{userId}/familyMemberships/{familyId} {
+      allow get: if isVerified() && isValidId(userId) && isValidId(familyId) && request.auth.uid == userId;
+      allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId;
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isValidId(familyId) &&
+        request.auth.uid == userId &&
+        isValidMembership(incoming(), familyId) &&
+        incoming().joinedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/families/$(familyId)/members/$(userId)) &&
+        (
+          (incoming().role == 'creator' &&
+            getAfter(/databases/$(database)/documents/families/$(familyId)).data.createdBy == request.auth.uid) ||
+          (incoming().role == 'member' &&
+            getAfter(/databases/$(database)/documents/families/$(familyId)/members/$(userId)).data.role == 'member')
+        );
+
+      allow update: if false;
+
+      allow delete: if isVerified() &&
+        isValidId(userId) &&
+        isValidId(familyId) &&
+        request.auth.uid == userId &&
+        !existsAfter(/databases/$(database)/documents/families/$(familyId)/members/$(userId));
+    }
+
+    // Exact-code invite lookup (never listable, terminal revocation lock)
+    match /familyInvites/{inviteCode} {
+      allow get: if isVerified() && isValidInviteCode(inviteCode);
+      allow list: if false;
+
+      allow create: if isVerified() &&
+        isValidInviteCode(inviteCode) &&
+        isValidFamilyInvite(incoming(), inviteCode) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().active == true &&
+        incoming().createdAt == request.time &&
+        getAfter(/databases/$(database)/documents/families/$(incoming().familyId)).data.createdBy == request.auth.uid;
+
+      allow update: if isVerified() &&
+        isValidInviteCode(inviteCode) &&
+        isValidFamilyInvite(incoming(), inviteCode) &&
+        existing().createdBy == request.auth.uid &&
+        existing().active == true &&
+        incoming().active == false &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().familyId == existing().familyId &&
+        incoming().code == existing().code &&
+        incoming().familyName == existing().familyName &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['active']);
+
+      allow delete: if false;
+    }
+
+    // Families (HU-004, RN-005)
+    match /families/{familyId} {
+      allow get: if isVerified() && isValidId(familyId) && isFamilyMember(familyId);
+      allow list: if false;
+
+      allow create: if isVerified() &&
+        isValidId(familyId) &&
+        isValidFamily(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid)) &&
+        existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/familyMemberships/$(familyId)) &&
+        existsAfter(/databases/$(database)/documents/familyInvites/$(incoming().inviteCode));
+
+      allow update: if isVerified() &&
+        isValidId(familyId) &&
+        isValidFamily(incoming()) &&
+        existing().createdBy == request.auth.uid &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isFamilyMember(familyId) &&
+        (
+          // Action: Rotate invite code
+          (incoming().diff(existing()).affectedKeys().hasOnly(['inviteCode', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/familyInvites/$(incoming().inviteCode))) ||
+          // Action: Rename family
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+        );
+
+      allow delete: if false;
+
+      // Family Members (HU-005, H3 invite-only, RN-006 doc ID = UID)
+      match /members/{memberUid} {
+        allow get: if isVerified() && isValidId(familyId) && isValidId(memberUid) && isFamilyMember(familyId);
+        allow list: if isVerified() && isValidId(familyId) && isFamilyMember(familyId);
+
+        allow create: if isVerified() &&
+          isValidId(familyId) &&
+          isValidId(memberUid) &&
+          memberUid == request.auth.uid &&
+          isValidMember(incoming(), memberUid) &&
+          incoming().joinedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/familyMemberships/$(familyId)) &&
+          (
+            // Action: Creator initializing family in batch
+            (incoming().role == 'creator' &&
+              getAfter(/databases/$(database)/documents/families/$(familyId)).data.createdBy == request.auth.uid) ||
+            // Action: New member joining via active invite code (H3)
+            (incoming().role == 'member' &&
+              exists(/databases/$(database)/documents/familyInvites/$(incoming().inviteCodeUsed)) &&
+              get(/databases/$(database)/documents/familyInvites/$(incoming().inviteCodeUsed)).data.familyId == familyId &&
+              get(/databases/$(database)/documents/familyInvites/$(incoming().inviteCodeUsed)).data.active == true)
+          );
+
+        allow update: if isVerified() &&
+          isValidId(familyId) &&
+          isValidId(memberUid) &&
+          memberUid == request.auth.uid &&
+          isValidMember(incoming(), memberUid) &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().inviteCodeUsed == existing().inviteCodeUsed &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL']) &&
+          isFamilyMember(familyId);
+
+        allow delete: if isVerified() &&
+          isValidId(familyId) &&
+          isValidId(memberUid) &&
+          memberUid == request.auth.uid &&
+          existing().role == 'member' &&
+          !existsAfter(/databases/$(database)/documents/users/$(memberUid)/familyMemberships/$(familyId));
+      }
+
+      // Family Tickets (HU-003, HU-002, RN-003, RN-004)
+      match /tickets/{ticketId} {
+        allow get: if isVerified() && isValidId(familyId) && isValidId(ticketId) && isFamilyMember(familyId);
+        allow list: if isVerified() && isValidId(familyId) && isFamilyMember(familyId);
+
+        allow create: if isVerified() &&
+          isValidId(familyId) &&
+          isValidId(ticketId) &&
+          isValidTicket(incoming()) &&
+          incoming().uploadedByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          isFamilyMember(familyId) &&
+          exists(/databases/$(database)/documents/families/$(familyId)/members/$(incoming().payerUid));
+
+        allow update: if isVerified() &&
+          isValidId(familyId) &&
+          isValidId(ticketId) &&
+          isValidTicket(incoming()) &&
+          incoming().uploadedByUid == existing().uploadedByUid &&
+          incoming().uploadedByName == existing().uploadedByName &&
+          incoming().fileName == existing().fileName &&
+          incoming().fileMimeType == existing().fileMimeType &&
+          incoming().hasAttachment == existing().hasAttachment &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          isFamilyMember(familyId) &&
+          (
+            // Action: Update ticket metadata or declared total (HU-002 correction)
+            (incoming().diff(existing()).affectedKeys().hasOnly(['storeName', 'purchaseDate', 'declaredTotal', 'payerUid', 'payerName', 'itemCount', 'updatedAt']) &&
+              exists(/databases/$(database)/documents/families/$(familyId)/members/$(incoming().payerUid))) ||
+            // Action: Update itemCount after item add/remove
+            incoming().diff(existing()).affectedKeys().hasOnly(['itemCount', 'updatedAt'])
+          );
+
+        allow delete: if isVerified() &&
+          isValidId(familyId) &&
+          isValidId(ticketId) &&
+          isFamilyMember(familyId) &&
+          (existing().uploadedByUid == request.auth.uid || isFamilyCreator(familyId));
+
+        // Ticket Line Items (HU-001, HU-002, RN-001)
+        match /items/{itemId} {
+          allow get: if isVerified() && isValidId(familyId) && isValidId(ticketId) && isValidId(itemId) && isFamilyMember(familyId);
+          allow list: if isVerified() && isValidId(familyId) && isValidId(ticketId) && isFamilyMember(familyId);
+
+          allow create: if isVerified() &&
+            isValidId(familyId) &&
+            isValidId(ticketId) &&
+            isValidId(itemId) &&
+            isValidTicketItem(incoming()) &&
+            incoming().claimedBy.size() == 0 &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            isFamilyMember(familyId) &&
+            existsAfter(/databases/$(database)/documents/families/$(familyId)/tickets/$(ticketId));
+
+          allow update: if isVerified() &&
+            isValidId(familyId) &&
+            isValidId(ticketId) &&
+            isValidId(itemId) &&
+            isValidTicketItem(incoming()) &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().orderIndex == existing().orderIndex &&
+            incoming().updatedAt == request.time &&
+            isFamilyMember(familyId) &&
+            (
+              // Action: Toggle only the signed-in user's own claim on item (HU-001)
+              (incoming().diff(existing()).affectedKeys().hasOnly(['claimedBy', 'updatedAt']) &&
+                isValidOwnClaimToggle(existing().claimedBy, incoming().claimedBy)) ||
+              // Action: Manual correction of item details (HU-002 / RN-002)
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'quantity', 'price', 'updatedAt'])
+            );
+
+          allow delete: if isVerified() &&
+            isValidId(familyId) &&
+            isValidId(ticketId) &&
+            isValidId(itemId) &&
+            isFamilyMember(familyId);
+        }
+
+        // Saved Receipt Attachment Copy (photo/PDF preserved always)
+        match /attachments/{attachmentId} {
+          allow get: if isVerified() && isValidId(familyId) && isValidId(ticketId) && attachmentId == 'receipt' && isFamilyMember(familyId);
+          allow list: if false;
+
+          allow create: if isVerified() &&
+            isValidId(familyId) &&
+            isValidId(ticketId) &&
+            attachmentId == 'receipt' &&
+            isValidAttachment(incoming()) &&
+            incoming().uploadedByUid == request.auth.uid &&
+            incoming().createdAt == request.time &&
+            isFamilyMember(familyId) &&
+            existsAfter(/databases/$(database)/documents/families/$(familyId)/tickets/$(ticketId));
+
+          allow update: if false;
+
+          allow delete: if isVerified() &&
+            isValidId(familyId) &&
+            isValidId(ticketId) &&
+            attachmentId == 'receipt' &&
+            isFamilyMember(familyId) &&
+            canDeleteTicket(familyId, ticketId);
+        }
+
+        // Persisted Real-Time Member Debts (HU-006, RN-001, RN-007)
+        match /debts/{memberUid} {
+          allow get: if isVerified() && isValidId(familyId) && isValidId(ticketId) && isValidId(memberUid) && isFamilyMember(familyId);
+          allow list: if isVerified() && isValidId(familyId) && isValidId(ticketId) && isFamilyMember(familyId);
+
+          allow create: if isVerified() &&
+            isValidId(familyId) &&
+            isValidId(ticketId) &&
+            isValidId(memberUid) &&
+            isValidTicketDebt(incoming(), ticketId, memberUid) &&
+            incoming().updatedAt == request.time &&
+            isFamilyMember(familyId) &&
+            existsAfter(/databases/$(database)/documents/families/$(familyId)/tickets/$(ticketId)) &&
+            exists(/databases/$(database)/documents/families/$(familyId)/members/$(memberUid));
+
+          allow update: if isVerified() &&
+            isValidId(familyId) &&
+            isValidId(ticketId) &&
+            isValidId(memberUid) &&
+            isValidTicketDebt(incoming(), ticketId, memberUid) &&
+            incoming().ticketId == existing().ticketId &&
+            incoming().debtorUid == existing().debtorUid &&
+            incoming().updatedAt == request.time &&
+            isFamilyMember(familyId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'debtorName', 'payerUid', 'payerName', 'amountOwed',
+              'ownConsumption', 'claimedItemCount', 'updatedAt'
+            ]);
+
+          allow delete: if isVerified() &&
+            isValidId(familyId) &&
+            isValidId(ticketId) &&
+            isValidId(memberUid) &&
+            isFamilyMember(familyId) &&
+            canDeleteTicket(familyId, ticketId);
+        }
+      }
+    }
+  }
+}

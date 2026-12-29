@@ -1,0 +1,413 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile document for an authenticated Fliga user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "photoURL", "createdAt", "updatedAt"]
+    },
+    "FamilyMembership": {
+      "title": "FamilyMembership",
+      "description": "Index document linking an authenticated user to a family they belong to.",
+      "type": "object",
+      "properties": {
+        "familyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "familyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["creator", "member"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["familyId", "familyName", "role", "joinedAt"]
+    },
+    "FamilyInvite": {
+      "title": "FamilyInvite",
+      "description": "Active or revoked invite code enabling verified Google users to join a specific family without exposing private family data.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]{6,12}$"
+        },
+        "familyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "familyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "familyId", "familyName", "createdBy", "active", "createdAt"]
+    },
+    "Family": {
+      "title": "Family",
+      "description": "A private family group sharing and splitting supermarket receipts.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]{6,12}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "createdBy", "inviteCode", "createdAt", "updatedAt"]
+    },
+    "FamilyMember": {
+      "title": "FamilyMember",
+      "description": "A verified user belonging to a family. Document ID equals user UID, enforcing uniqueness (RN-006).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["creator", "member"]
+        },
+        "inviteCodeUsed": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]{6,12}$"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "photoURL", "role", "inviteCodeUsed", "joinedAt"]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "A shared receipt uploaded as photo or PDF with a mandatory payer (RN-003, RN-004).",
+      "type": "object",
+      "properties": {
+        "storeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "purchaseDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "payerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "payerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "declaredTotal": {
+          "type": "number"
+        },
+        "uploadedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uploadedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "fileMimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp", "application/pdf"]
+        },
+        "hasAttachment": {
+          "type": "boolean"
+        },
+        "itemCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "storeName",
+        "purchaseDate",
+        "payerUid",
+        "payerName",
+        "declaredTotal",
+        "uploadedByUid",
+        "uploadedByName",
+        "fileName",
+        "fileMimeType",
+        "hasAttachment",
+        "itemCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TicketItem": {
+      "title": "TicketItem",
+      "description": "A single line item extracted from or manually entered for a receipt.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "price": {
+          "type": "number"
+        },
+        "claimedBy": {
+          "type": "array",
+          "description": "Bounded list (max 20) of member UIDs who claimed this product (RN-001)."
+        },
+        "orderIndex": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "quantity", "price", "claimedBy", "orderIndex", "createdAt", "updatedAt"]
+    },
+    "TicketAttachment": {
+      "title": "TicketAttachment",
+      "description": "Saved receipt preview copy (compressed photo or PDF) stored separately for on-demand viewing.",
+      "type": "object",
+      "properties": {
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp", "application/pdf"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 750000
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "uploadedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["mimeType", "dataUrl", "fileName", "uploadedByUid", "createdAt"]
+    },
+    "TicketDebt": {
+      "title": "TicketDebt",
+      "description": "Calculated real-time debt record per family member for a ticket (HU-006, RN-001, RN-007).",
+      "type": "object",
+      "properties": {
+        "ticketId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "debtorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "debtorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "payerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "payerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amountOwed": {
+          "type": "number"
+        },
+        "ownConsumption": {
+          "type": "number"
+        },
+        "claimedItemCount": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ticketId",
+        "debtorUid",
+        "debtorName",
+        "payerUid",
+        "payerName",
+        "amountOwed",
+        "ownConsumption",
+        "claimedItemCount",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private profile document for each authenticated user."
+    },
+    "/users/{userId}/familyMemberships/{familyId}": {
+      "schema": { "$ref": "#/entities/FamilyMembership" },
+      "description": "Private index of families the user belongs to."
+    },
+    "/familyInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/FamilyInvite" },
+      "description": "Exact-code invite documents for joining a family."
+    },
+    "/families/{familyId}": {
+      "schema": { "$ref": "#/entities/Family" },
+      "description": "Private family group metadata."
+    },
+    "/families/{familyId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/FamilyMember" },
+      "description": "Members belonging to a family (doc ID = UID, no duplicates)."
+    },
+    "/families/{familyId}/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Receipts belonging to a family."
+    },
+    "/families/{familyId}/tickets/{ticketId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/TicketItem" },
+      "description": "Line items belonging to a receipt."
+    },
+    "/families/{familyId}/tickets/{ticketId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/TicketAttachment" },
+      "description": "On-demand saved receipt copy (image or PDF)."
+    },
+    "/families/{familyId}/tickets/{ticketId}/debts/{memberUid}": {
+      "schema": { "$ref": "#/entities/TicketDebt" },
+      "description": "Real-time per-member debt calculation for a ticket (RN-001, RN-007)."
+    }
+  }
+}

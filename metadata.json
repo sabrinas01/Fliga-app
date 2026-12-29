@@ -1,0 +1,8 @@
+{
+  "name": "App figa",
+  "description": "PWA para gestionar gastos en familia",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
