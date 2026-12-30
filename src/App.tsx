@@ -33,6 +33,7 @@ import {
 import {
   ensureUserProfile,
   normalizeInviteCode,
+  removeOrphanedFamilyMembership,
 } from './lib/fligaService';
 import { isGlobalAdminUser, logClientEvent } from './lib/logger';
 import {
@@ -266,10 +267,13 @@ export default function App() {
 
     const unsub = onSnapshot(
       q,
+      { includeMetadataChanges: true },
       (snap) => {
-        const list: FamilyMembership[] = snap.docs.map(
-          (d) => d.data() as FamilyMembership
-        );
+        // Ignore uncommitted local writes (hasPendingWrites) so we never attach
+        // family listeners before createFamily/joinFamily commits on the server.
+        const list: FamilyMembership[] = snap.docs
+          .filter((d) => !d.metadata.hasPendingWrites)
+          .map((d) => d.data() as FamilyMembership);
         setMemberships(list);
         setMembershipsLoaded(true);
 
@@ -319,8 +323,52 @@ export default function App() {
       return;
     }
 
+    let handlingStaleMembership = false;
+    let unsubFamily: () => void = () => {};
+    let unsubMembers: () => void = () => {};
+    let unsubTickets: () => void = () => {};
+
+    const handleFamilySnapshotError = (
+      error: unknown,
+      operationType: OperationType,
+      path: string
+    ) => {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      const message = error instanceof Error ? error.message : String(error);
+      const isPermissionDenied =
+        code === 'permission-denied' ||
+        message.includes('Missing or insufficient permissions');
+
+      if (isPermissionDenied) {
+        if (handlingStaleMembership) return;
+        handlingStaleMembership = true;
+        unsubFamily();
+        unsubMembers();
+        unsubTickets();
+        setActiveFamily(null);
+        setMembers([]);
+        setTickets([]);
+        setTicketsLoading(false);
+        setSelectedTicketId(null);
+        setActiveFamilyId(null);
+        try {
+          localStorage.removeItem(ACTIVE_FAMILY_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+        void removeOrphanedFamilyMembership(uid, verifiedActiveFamilyId);
+        showToast('Esa familia ya no está disponible. Elegí o creá una familia.');
+        return;
+      }
+
+      reportSnapshotError(error, operationType, path);
+    };
+
     const famPath = `families/${verifiedActiveFamilyId}`;
-    const unsubFamily = onSnapshot(
+    unsubFamily = onSnapshot(
       doc(db, famPath),
       (snap) => {
         if (snap.exists()) {
@@ -333,12 +381,12 @@ export default function App() {
         }
       },
       (error) => {
-        reportSnapshotError(error, OperationType.GET, famPath);
+        handleFamilySnapshotError(error, OperationType.GET, famPath);
       }
     );
 
     const membersPath = `families/${verifiedActiveFamilyId}/members`;
-    const unsubMembers = onSnapshot(
+    unsubMembers = onSnapshot(
       query(collection(db, membersPath), limit(30)),
       (snap) => {
         const list: FamilyMember[] = snap.docs.map(
@@ -348,13 +396,13 @@ export default function App() {
         setMembers(list);
       },
       (error) => {
-        reportSnapshotError(error, OperationType.LIST, membersPath);
+        handleFamilySnapshotError(error, OperationType.LIST, membersPath);
       }
     );
 
     setTicketsLoading(true);
     const ticketsPath = `families/${verifiedActiveFamilyId}/tickets`;
-    const unsubTickets = onSnapshot(
+    unsubTickets = onSnapshot(
       query(
         collection(db, ticketsPath),
         orderBy('createdAt', 'desc'),
@@ -370,7 +418,7 @@ export default function App() {
       },
       (error) => {
         setTicketsLoading(false);
-        reportSnapshotError(error, OperationType.LIST, ticketsPath);
+        handleFamilySnapshotError(error, OperationType.LIST, ticketsPath);
       }
     );
 
@@ -466,10 +514,26 @@ export default function App() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg =
-        err instanceof Error && err.message.includes('popup-closed-by-user')
-          ? 'Cerraste la ventana de Google antes de terminar.'
-          : 'No pudimos iniciar sesión con Google. Volvé a intentarlo.';
+      console.error('Google Sign-In failed:', err);
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      let msg = 'No pudimos iniciar sesión con Google. Volvé a intentarlo.';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        msg = 'Cerraste la ventana de Google antes de terminar.';
+      } else if (code === 'auth/popup-blocked') {
+        msg =
+          'El navegador bloqueó la ventana de Google. Permití las ventanas emergentes para este sitio e intentá de nuevo.';
+      } else if (code === 'auth/unauthorized-domain') {
+        msg =
+          'Este dominio todavía no está autorizado en Firebase Auth. Agregalo en Authentication → Settings → Authorized domains.';
+      } else if (code === 'auth/operation-not-allowed') {
+        msg =
+          'El inicio de sesión con Google no está habilitado en este proyecto de Firebase.';
+      } else if (code === 'auth/network-request-failed') {
+        msg = 'No pudimos conectar con Google. Revisá tu conexión a internet.';
+      }
       setAuthError(msg);
     } finally {
       setSigningIn(false);

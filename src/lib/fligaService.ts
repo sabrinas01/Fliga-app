@@ -3,6 +3,7 @@ import {
   arrayRemove,
   arrayUnion,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   serverTimestamp,
@@ -254,6 +255,22 @@ export async function joinFamilyByInviteCode(
       OperationType.CREATE,
       `families/${invite.familyId}/members/${user.uid}`
     );
+  }
+}
+
+/**
+ * Removes a stale membership index entry under /users/{uid}/familyMemberships/{familyId}
+ * when the underlying family or member document no longer exists.
+ */
+export async function removeOrphanedFamilyMembership(
+  uid: string,
+  familyId: string
+): Promise<void> {
+  const path = `users/${uid}/familyMemberships/${familyId}`;
+  try {
+    await deleteDoc(doc(db, path));
+  } catch (error) {
+    console.warn('Could not clean up stale family membership:', path, error);
   }
 }
 

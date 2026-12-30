@@ -40,43 +40,32 @@ export function TicketsList({
   return (
     <div className="space-y-6">
       {/* Workspace Family Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-              {activeFamily.name}
-            </h1>
-            {memberships.length > 1 && (
-              <select
-                value={activeFamily.id}
-                onChange={(e) => onSelectFamily(e.target.value)}
-                aria-label="Cambiar de familia"
-                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
-              >
-                {memberships.map((m) => (
-                  <option key={m.familyId} value={m.familyId}>
-                    {m.familyName}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-          <p className="text-sm text-slate-500">
-            {members.length}{' '}
-            {members.length === 1 ? 'integrante' : 'integrantes'} ·{' '}
-            {tickets.length}{' '}
-            {tickets.length === 1 ? 'ticket guardado' : 'tickets guardados'}
-          </p>
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
+            {activeFamily.name}
+          </h1>
+          {memberships.length > 1 && (
+            <select
+              value={activeFamily.id}
+              onChange={(e) => onSelectFamily(e.target.value)}
+              aria-label="Cambiar de familia"
+              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-700"
+            >
+              {memberships.map((m) => (
+                <option key={m.familyId} value={m.familyId}>
+                  {m.familyName}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
-
-        <button
-          type="button"
-          onClick={onStartUpload}
-          className="min-h-[46px] px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 active:scale-[0.99] text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          Cargar ticket
-        </button>
+        <p className="text-sm text-slate-500">
+          {members.length}{' '}
+          {members.length === 1 ? 'integrante' : 'integrantes'} ·{' '}
+          {tickets.length}{' '}
+          {tickets.length === 1 ? 'ticket guardado' : 'tickets guardados'}
+        </p>
       </div>
 
       {/* Prompt to invite family if solo */}
