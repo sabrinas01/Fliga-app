@@ -77,6 +77,66 @@ async function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function parseAndSanitizeReceipt(rawText: string): ParsedReceiptResponse {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  if (!cleaned) {
+    throw new Error('El servicio de lectura no devolvió contenido.');
+  }
+
+  const parsed = JSON.parse(cleaned) as Partial<ParsedReceiptResponse>;
+  const sanitizedItems: ParsedItem[] = Array.isArray(parsed.items)
+    ? parsed.items
+        .slice(0, 200)
+        .map((item) => {
+          const name = String(item?.name ?? '').trim().slice(0, 140);
+          const rawQty = Number(item?.quantity);
+          const rawPrice = Number(item?.price);
+          return {
+            name,
+            quantity:
+              Number.isFinite(rawQty) && rawQty > 0 && rawQty <= 1000
+                ? Math.round(rawQty * 1000) / 1000
+                : 1,
+            price:
+              Number.isFinite(rawPrice) && rawPrice >= 0 && rawPrice <= 50_000_000
+                ? Math.round(rawPrice * 100) / 100
+                : 0,
+          };
+        })
+        .filter((item) => item.name.length > 0)
+    : [];
+
+  const rawTotal = Number(parsed.declaredTotal);
+  const declaredTotal =
+    Number.isFinite(rawTotal) && rawTotal >= 0 && rawTotal <= 100_000_000
+      ? Math.round(rawTotal * 100) / 100
+      : sanitizedItems.reduce((sum, i) => sum + i.price, 0);
+
+  const storeName =
+    String(parsed.storeName ?? '').trim().slice(0, 100) ||
+    'Compra compartida';
+  const purchaseDate = String(parsed.purchaseDate ?? '')
+    .trim()
+    .slice(0, 32);
+
+  return {
+    storeName,
+    purchaseDate,
+    declaredTotal,
+    readable: Boolean(parsed.readable ?? sanitizedItems.length > 0),
+    notes: String(parsed.notes ?? '').trim().slice(0, 300),
+    items: sanitizedItems,
+  };
+}
+
+const SYSTEM_INSTRUCTION =
+  'Sos un asistente experto en lectura OCR de tickets de compra en español. Devolvés únicamente JSON válido según el esquema pedido, cuidando los separadores de miles y decimales de tickets argentinos.';
+
 async function extractReceiptWithGemini(
   base64Data: string,
   mimeType: string
@@ -162,9 +222,7 @@ async function extractReceiptWithGemini(
       const interaction = await ai.interactions.create({
         model: 'gemini-helium',
         input: [mediaBlock, { type: 'text', text: promptText }],
-        system_instruction:
-          'Sos un asistente experto en lectura OCR de tickets de compra en español. Devolvés únicamente JSON válido según el esquema pedido, cuidando los separadores de miles y decimales de tickets argentinos.',
-        generation_config: { thinking_level: 'minimal' },
+        system_instruction: SYSTEM_INSTRUCTION,
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -173,61 +231,47 @@ async function extractReceiptWithGemini(
         store: false,
       });
 
-      const rawText = interaction.output_text?.trim();
-      if (!rawText) {
-        throw new Error('El servicio de lectura no devolvió contenido.');
-      }
-
-      const parsed = JSON.parse(rawText) as Partial<ParsedReceiptResponse>;
-      const sanitizedItems: ParsedItem[] = Array.isArray(parsed.items)
-        ? parsed.items
-            .slice(0, 200)
-            .map((item) => {
-              const name = String(item?.name ?? '').trim().slice(0, 140);
-              const rawQty = Number(item?.quantity);
-              const rawPrice = Number(item?.price);
-              return {
-                name,
-                quantity:
-                  Number.isFinite(rawQty) && rawQty > 0 && rawQty <= 1000
-                    ? Math.round(rawQty * 1000) / 1000
-                    : 1,
-                price:
-                  Number.isFinite(rawPrice) && rawPrice >= 0 && rawPrice <= 50_000_000
-                    ? Math.round(rawPrice * 100) / 100
-                    : 0,
-              };
-            })
-            .filter((item) => item.name.length > 0)
-        : [];
-
-      const rawTotal = Number(parsed.declaredTotal);
-      const declaredTotal =
-        Number.isFinite(rawTotal) && rawTotal >= 0 && rawTotal <= 100_000_000
-          ? Math.round(rawTotal * 100) / 100
-          : sanitizedItems.reduce((sum, i) => sum + i.price, 0);
-
-      const storeName =
-        String(parsed.storeName ?? '').trim().slice(0, 100) ||
-        'Compra compartida';
-      const purchaseDate = String(parsed.purchaseDate ?? '')
-        .trim()
-        .slice(0, 32);
-
-      return {
-        storeName,
-        purchaseDate,
-        declaredTotal,
-        readable: Boolean(parsed.readable ?? sanitizedItems.length > 0),
-        notes: String(parsed.notes ?? '').trim().slice(0, 300),
-        items: sanitizedItems,
-      };
+      const rawText = interaction.output_text?.trim() ?? '';
+      return parseAndSanitizeReceipt(rawText);
     } catch (err: unknown) {
       lastError = err;
       const status =
         typeof err === 'object' && err !== null && 'status' in err
           ? Number((err as { status?: number }).status)
           : 0;
+
+      // Fallback to standard generateContent if interactions API rejects the request (400/404)
+      if (status === 400 || status === 404) {
+        try {
+          const response = await ai.models.generateContent({
+            model: 'gemini-2.5-flash',
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType,
+                      data: base64Data,
+                    },
+                  },
+                  { text: promptText },
+                ],
+              },
+            ],
+            config: {
+              systemInstruction: SYSTEM_INSTRUCTION,
+              responseMimeType: 'application/json',
+              responseJsonSchema: schema,
+            },
+          });
+          return parseAndSanitizeReceipt(response.text ?? '');
+        } catch (fallbackErr: unknown) {
+          lastError = fallbackErr;
+          throw fallbackErr;
+        }
+      }
+
       const retryable = status === 429 || (status >= 500 && status < 600);
       if (!retryable || attempt === 2) {
         throw err;
@@ -289,9 +333,12 @@ function classifyOcrError(err: unknown): { code: string; detail: string } {
     };
   }
   if (status >= 400 && status < 500) {
+    const safeDetail = sanitizeServerMessage(message).slice(0, 220);
     return {
       code: `BAD_REQUEST_${status}`,
-      detail: 'La solicitud enviada al lector fue rechazada.',
+      detail: safeDetail
+        ? `La solicitud enviada al lector fue rechazada: ${safeDetail}`
+        : 'La solicitud enviada al lector fue rechazada.',
     };
   }
   return {
